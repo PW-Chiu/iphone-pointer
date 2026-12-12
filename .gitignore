@@ -1,0 +1,8 @@
+node_modules/
+data/
+certs/
+simulation-report.json
+# 接收器的憑證私鑰與產生的網頁：每個人用自己的 CA 重新產生（node tools/build-dongle.js）
+firmware/pointer-dongle/cert.h
+firmware/pointer-dongle/web_files.h
+*.log

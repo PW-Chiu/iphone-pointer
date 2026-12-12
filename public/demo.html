@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iPhone 投影筆 · 模擬畫面</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    :root { --bg:#07080c; --text:#eef1f6; --muted:#8a93a6; --line:#2a3040; --laser:#ff283c; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; height:100%; background:radial-gradient(ellipse at 70% 30%, #151a26, var(--bg) 65%); color:var(--text);
+      font-family:"Segoe UI","Microsoft JhengHei",-apple-system,sans-serif; overflow:hidden; }
+    .stage { height:100%; display:grid; grid-template-columns:auto 1fr; gap:4vw; align-items:center; padding:3vh 4vw; }
+
+    /* ---------- iPhone ---------- */
+    .phone-col { display:grid; justify-items:center; gap:14px; }
+    .phone {
+      --s: 0.7; /* 由程式依視窗大小設定 */
+      width: calc(393px * var(--s) + 24px); height: calc(852px * var(--s) + 24px);
+      padding:12px; border-radius:calc(56px * var(--s) + 12px);
+      background:linear-gradient(145deg,#2b2f38,#0d0f13); box-shadow:0 30px 80px rgba(0,0,0,.6), inset 0 0 0 2px #3a3f4b;
+      position:relative;
+    }
+    .phone::before { /* 動態島 */
+      content:""; position:absolute; top:calc(12px + 11px * var(--s)); left:50%; transform:translateX(-50%);
+      width:calc(122px * var(--s)); height:calc(36px * var(--s)); background:#000; border-radius:99px; z-index:2;
+    }
+    .screen { width:100%; height:100%; border-radius:calc(56px * var(--s)); overflow:hidden; background:#0b0d12; position:relative; }
+    .screen iframe { width:393px; height:852px; border:0; transform:scale(var(--s)); transform-origin:0 0; display:block; }
+    .statusbar { position:absolute; inset:0 0 auto 0; height:calc(50px * var(--s)); display:flex; justify-content:space-between; align-items:center;
+      padding:0 calc(30px * var(--s)); font-size:calc(15px * var(--s)); font-weight:600; z-index:1; pointer-events:none; }
+    .phone-caption { color:var(--muted); font-size:13px; text-align:center; line-height:1.6; }
+
+    /* ---------- 投影幕 ---------- */
+    .proj-col { display:grid; gap:14px; min-width:0; }
+    .projector {
+      position:relative; width:100%; aspect-ratio:16/9; border-radius:10px; overflow:hidden;
+      background:#fff; box-shadow:0 0 0 10px #1a1d24, 0 40px 100px rgba(0,0,0,.7);
+      cursor:none;
+    }
+    .slides { position:absolute; inset:0; }
+    .slide { position:absolute; inset:0; padding:6% 7%; opacity:0; transition:opacity .35s; color:#1b2030;
+      background:linear-gradient(135deg,#ffffff,#f1f4fa); display:flex; flex-direction:column; }
+    .slide.show { opacity:1; }
+    .slide .kicker { color:#e0263a; font-weight:700; letter-spacing:.12em; font-size:clamp(10px,1.1vw,16px); }
+    .slide h1 { font-size:clamp(22px,3.6vw,56px); margin:.3em 0 .2em; line-height:1.15; }
+    .slide h2 { font-size:clamp(18px,2.4vw,38px); margin:0 0 .8em; }
+    .slide p, .slide li { font-size:clamp(12px,1.35vw,21px); color:#475066; line-height:1.6; }
+    .slide ul { padding-left:1.2em; margin:0; }
+    .slide li { margin:.35em 0; }
+    .title-slide { justify-content:center; background:linear-gradient(135deg,#141a2a,#26324f); color:#fff; }
+    .title-slide p { color:#b9c3da; }
+    .chart { flex:1; display:flex; align-items:flex-end; gap:5%; padding:2% 4% 0; border-bottom:2px solid #c9d0de; }
+    .bar { flex:1; background:linear-gradient(#5b8cff,#3a64d8); border-radius:6px 6px 0 0; position:relative; }
+    .bar.hi { background:linear-gradient(#ff5468,#e0263a); }
+    .bar span { position:absolute; top:-1.6em; left:0; right:0; text-align:center; font-weight:700; color:#33405c; font-size:clamp(10px,1.1vw,17px); }
+    .bar em { position:absolute; bottom:-1.8em; left:0; right:0; text-align:center; font-style:normal; color:#6a738a; font-size:clamp(10px,1.05vw,16px); }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:3%; flex:1; align-items:start; }
+    .card { background:#fff; border:1px solid #dde3ee; border-radius:12px; padding:8% 9%; box-shadow:0 6px 18px rgba(30,40,70,.06); }
+    .card b { display:block; font-size:clamp(18px,2.6vw,42px); color:#e0263a; }
+    .pageno { position:absolute; right:3%; bottom:4%; font-size:clamp(9px,.9vw,14px); color:#9aa3b6; }
+    .black { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity .2s; }
+    .black.on { opacity:1; }
+
+    .laser-dot { position:absolute; left:0; top:0; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; pointer-events:none;
+      background:radial-gradient(circle, #fff 0 14%, var(--laser) 30%, color-mix(in srgb, var(--laser) 40%, transparent) 55%, transparent 72%);
+      filter:drop-shadow(0 0 6px var(--laser)); opacity:0; transition:opacity .08s; will-change:transform; }
+    .laser-dot.on { opacity:1; }
+    .cursor { position:absolute; left:0; top:0; width:18px; pointer-events:none; will-change:transform; }
+    .cursor.hide { display:none; }
+
+    .bar-info { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; color:var(--muted); font-size:14px; }
+    .pill { display:inline-flex; align-items:center; gap:8px; background:#141821; border:1px solid var(--line); border-radius:999px; padding:6px 14px; }
+    .ok { width:8px; height:8px; border-radius:50%; background:#34d399; box-shadow:0 0 8px #34d399; }
+    #last { color:var(--text); min-width:6em; }
+    .auto { margin-left:auto; font:inherit; font-size:14px; color:#fff; background:linear-gradient(135deg,#ff283c,#ff7a59); border:0; border-radius:999px; padding:8px 18px; cursor:pointer; }
+    .auto.running { background:#262c3a; }
+    .note { color:#5d6579; font-size:12px; }
+    @media (max-width: 560px) { .stage { grid-template-columns:1fr; overflow:auto; } html, body { overflow:auto; } }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="phone-col">
+      <div class="phone">
+        <div class="screen">
+          <div class="statusbar"><span id="clock">9:41</span><span>5G&nbsp;&nbsp;100%</span></div>
+          <iframe id="phoneFrame" src="phone.html?t=demo&demo=1" title="iPhone 遙控器"></iframe>
+        </div>
+      </div>
+      <div class="phone-caption">點「上一頁／下一頁」翻頁<br>按住中間圓鈕並拖曳 = 在空中揮動手機</div>
+    </div>
+
+    <div class="proj-col">
+      <div id="projector" class="projector">
+        <div class="slides" id="slides">
+          <section class="slide title-slide show">
+            <div class="kicker">2026 年度報告</div>
+            <h1>產品成長與<br>明年規劃</h1>
+            <p>營運部 · 2026 年 12 月</p>
+          </section>
+          <section class="slide">
+            <div class="kicker">AGENDA</div>
+            <h2>今天的重點</h2>
+            <ul>
+              <li>今年各季營收表現</li>
+              <li>三個關鍵指標</li>
+              <li>明年的三項計畫</li>
+              <li>問答</li>
+            </ul>
+          </section>
+          <section class="slide">
+            <div class="kicker">REVENUE</div>
+            <h2>各季營收（百萬元）</h2>
+            <div class="chart">
+              <div class="bar" style="height:42%"><span>42</span><em>Q1</em></div>
+              <div class="bar" style="height:55%"><span>55</span><em>Q2</em></div>
+              <div class="bar" style="height:61%"><span>61</span><em>Q3</em></div>
+              <div class="bar hi" style="height:88%"><span>88</span><em>Q4</em></div>
+            </div>
+            <p style="margin-top:2.4em">Q4 成長最多，主要來自新客戶。</p>
+          </section>
+          <section class="slide">
+            <div class="kicker">KPI</div>
+            <h2>三個關鍵指標</h2>
+            <div class="grid3">
+              <div class="card"><b>+38%</b><p>年度營收成長</p></div>
+              <div class="card"><b>92%</b><p>客戶續約率</p></div>
+              <div class="card"><b>4.8</b><p>平均滿意度（滿分 5）</p></div>
+            </div>
+          </section>
+          <section class="slide title-slide">
+            <div class="kicker">THANK YOU</div>
+            <h1>謝謝聆聽</h1>
+            <p>歡迎提問</p>
+          </section>
+        </div>
+        <div class="pageno" id="pageno"></div>
+        <div class="black" id="black"></div>
+        <svg id="cursor" class="cursor" viewBox="0 0 18 26" aria-hidden="true"><path d="M1 1v21l5.5-5.2 3.6 7.9 3.3-1.5-3.6-7.7H17z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <div id="laser" class="laser-dot"></div>
+      </div>
+
+      <div class="bar-info">
+        <span class="pill"><span class="ok"></span>手機已連線（模擬）</span>
+        <span class="pill">投影片 <b id="pg">1 / 5</b></span>
+        <span class="pill">最新指令：<span id="last">—</span></span>
+        <button id="auto" class="auto">▶ 自動示範</button>
+      </div>
+      <div class="note">這是模擬畫面：右邊代表投影到牆上的電腦螢幕。實際使用時，雷射光點會出現在你電腦的整個螢幕上（任何程式都可以）。</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const proj = $('projector'), laser = $('laser'), cursor = $('cursor');
+    const slides = [...document.querySelectorAll('.slide')];
+    const VIRTUAL_W = 1920; // 模擬一個 1920 寬的螢幕：手機送來的位移以這個尺寸為準
+    let page = 0, x = 0.5, y = 0.5, laserOn = false, hideCursor = true, center = false, black = false;
+
+    function showPage(n) {
+      page = Math.max(0, Math.min(slides.length - 1, n));
+      slides.forEach((s, i) => s.classList.toggle('show', i === page));
+      $('pg').textContent = `${page + 1} / ${slides.length}`;
+      $('pageno').textContent = page ? `${page + 1}` : '';
+    }
+    function render() {
+      const w = proj.clientWidth, h = proj.clientHeight;
+      const t = `translate(${x * w}px, ${y * h}px)`;
+      laser.style.transform = t;
+      cursor.style.transform = t;
+      laser.classList.toggle('on', laserOn);
+      cursor.classList.toggle('hide', laserOn && hideCursor);
+    }
+    const LABEL = { next: '下一頁 →', prev: '← 上一頁', start: '開始放映', startHere: '從此頁放映', end: '結束放映', black: '黑屏' };
+    let lastTimer;
+    function note(text) {
+      $('last').textContent = text;
+      clearTimeout(lastTimer);
+      lastTimer = setTimeout(() => { $('last').textContent = laserOn ? '雷射亮著' : '—'; }, 1500);
+    }
+
+    // 處理和真正電腦端相同的指令格式
+    function handle(msg) {
+      const p = msg.split(' ');
+      switch (p[0]) {
+        case 'm': {
+          const k = 1 / VIRTUAL_W;
+          x = Math.max(0, Math.min(1, x + Number(p[1]) * k));
+          y = Math.max(0, Math.min(1, y + Number(p[2]) * k * 16 / 9));
+          render();
+          break;
+        }
+        case 'k':
+          if (p[1] === 'next') showPage(page + 1);
+          else if (p[1] === 'prev') showPage(page - 1);
+          else if (p[1] === 'start') showPage(0);
+          else if (p[1] === 'black') { black = !black; $('black').classList.toggle('on', black); }
+          note(LABEL[p[1]] || p[1]);
+          break;
+        case 'L': {
+          const on = p[1] === '1';
+          if (on !== laserOn) {
+            // 像羅技簡報筆：每次按下，光點都從畫面正中間出現；放開後滑鼠停在最後的位置
+            if (on && center) { x = 0.5; y = 0.5; }
+            laserOn = on; render(); note(on ? '雷射亮起' : '雷射熄滅');
+          }
+          break;
+        }
+        case 'S':
+          laser.style.setProperty('--laser', '#' + p[2]);
+          laser.style.width = laser.style.height = p[1] * 0.6 + 'px';
+          laser.style.margin = `${-p[1] * 0.3}px 0 0 ${-p[1] * 0.3}px`;
+          hideCursor = p[3] === '1';
+          center = p[4] === '1';
+          render();
+          break;
+      }
+    }
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin || !e.data || typeof e.data.ptr !== 'string') return;
+      const msg = e.data.ptr;
+      if (msg === 'ping' || msg.startsWith('S ')) return handle(msg); // 心跳與外觀設定，不算使用者操作
+      if (autoRunning) stopAuto(); // 使用者自己動手了，就停止自動示範
+      handle(msg);
+    });
+    // 手機外框大小：依視窗高度與寬度縮放
+    function fitPhone() {
+      const byH = (innerHeight - 110) / 876;
+      const byW = innerWidth > 560 ? (innerWidth * 0.3) / 417 : (innerWidth - 40) / 417;
+      document.querySelector('.phone').style.setProperty('--s', Math.max(0.3, Math.min(0.9, byH, byW)).toFixed(3));
+      render();
+    }
+    window.addEventListener('resize', fitPhone);
+    fitPhone();
+    showPage(0);
+    render();
+    setInterval(() => { const d = new Date(); $('clock').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; }, 10000);
+
+    // ---------- 自動示範：同時讓手機畫面上的按鈕跟著動 ----------
+    let autoRunning = false, autoToken = 0;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const phoneDoc = () => $('phoneFrame').contentDocument;
+    function pressBtn(id, on) { const b = phoneDoc()?.getElementById(id); if (b) b.classList.toggle(id === 'laserBtn' ? 'on' : 'pressed', on); }
+
+    async function tapPhone(id, cmd, my) {
+      pressBtn(id, true); handle(cmd); await sleep(160); pressBtn(id, false);
+      if (my !== autoToken) throw 0;
+    }
+    async function laserPath(points, my, msPerSeg = 520) {
+      pressBtn('laserBtn', true); handle('L 1');
+      for (const [tx, ty] of points) {
+        const sx = x, sy = y, t0 = performance.now();
+        while (true) {
+          if (my !== autoToken) throw 0;
+          const t = Math.min(1, (performance.now() - t0) / msPerSeg);
+          const e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+          const nx = sx + (tx - sx) * e + (Math.random() - .5) * .002; // 一點手部自然晃動
+          const ny = sy + (ty - sy) * e + (Math.random() - .5) * .002;
+          handle(`m ${((nx - x) * VIRTUAL_W).toFixed(2)} ${((ny - y) * VIRTUAL_W * 9 / 16).toFixed(2)}`);
+          if (t >= 1) break;
+          await sleep(16);
+        }
+      }
+      await sleep(350);
+      handle('L 0'); pressBtn('laserBtn', false);
+    }
+    const circle = (cx, cy, r, n = 10) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(i / n * 2 * Math.PI), cy + r * 1.6 * Math.sin(i / n * 2 * Math.PI)]);
+
+    async function runAuto() {
+      const my = ++autoToken;
+      autoRunning = true; $('auto').textContent = '■ 停止示範'; $('auto').classList.add('running');
+      try {
+        while (true) {
+          showPage(0); x = .5; y = .6; render();
+          await sleep(1200);
+          await tapPhone('nextBtn', 'k next', my); await sleep(900);
+          await laserPath([[.12, .44], [.42, .44], [.12, .53], [.4, .53], [.12, .62], [.42, .62]], my, 420);
+          await sleep(500);
+          await tapPhone('nextBtn', 'k next', my); await sleep(900);
+          await laserPath([[.55, .5], ...circle(.73, .45, .06, 14), [.74, .7]], my, 120);
+          await sleep(600);
+          await tapPhone('nextBtn', 'k next', my); await sleep(900);
+          await laserPath([[.22, .5], [.5, .5], [.8, .5], [.5, .52]], my, 650);
+          await sleep(500);
+          await tapPhone('prevBtn', 'k prev', my); await sleep(1100);
+          await tapPhone('nextBtn', 'k next', my); await sleep(700);
+          await tapPhone('nextBtn', 'k next', my); await sleep(2500);
+        }
+      } catch {}
+    }
+    function stopAuto() {
+      autoToken++; autoRunning = false;
+      $('auto').textContent = '▶ 自動示範'; $('auto').classList.remove('running');
+      pressBtn('laserBtn', false); handle('L 0');
+    }
+    $('auto').onclick = () => (autoRunning ? stopAuto() : runAuto());
+    $('phoneFrame').addEventListener('load', () => { if (new URLSearchParams(location.search).get('auto') === '1') runAuto(); });
+  </script>
+</body>
+</html>

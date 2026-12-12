@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <title>安裝投影筆</title>
+  <style>
+    :root { --bg:#0b0d12; --panel:#161a22; --line:#2a3040; --text:#eef1f6; --muted:#8a93a6; --accent:#ff283c; --ok:#34d399; --blue:#4c9bff; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"PingFang TC",sans-serif; line-height:1.6;
+      padding: calc(env(safe-area-inset-top) + 24px) 18px calc(env(safe-area-inset-bottom) + 32px); }
+    header { text-align:center; margin-bottom:22px; }
+    header img { width:72px; height:72px; border-radius:16px; }
+    h1 { font-size:24px; margin:12px 0 4px; }
+    header p { margin:0; color:var(--muted); font-size:14px; }
+    .step { background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:18px; margin-bottom:14px; }
+    .step h2 { display:flex; align-items:center; gap:10px; font-size:17px; margin:0 0 10px; }
+    .num { width:26px; height:26px; border-radius:50%; background:#262c3a; display:grid; place-items:center; font-size:14px; flex:none; }
+    .step.done .num { background:var(--ok); color:#06291c; }
+    .step.done .num::after { content:"✓"; }
+    .step.done .num span { display:none; }
+    ol { margin:0 0 12px; padding-left:20px; color:#cfd5e1; font-size:15px; }
+    li { margin:4px 0; }
+    b { color:var(--text); }
+    .btn { display:block; width:100%; text-align:center; text-decoration:none; padding:14px; border-radius:14px; font-size:16px; font-weight:600; color:#fff; background:#262c3a; border:0; font-family:inherit; }
+    .btn.primary { background:linear-gradient(135deg,#ff283c,#ff7a59); }
+    .btn[aria-disabled=true] { opacity:.4; pointer-events:none; }
+    .state { font-size:14px; color:var(--muted); margin:10px 0 0; text-align:center; }
+    .state.ok { color:var(--ok); }
+    .share { width:18px; height:18px; vertical-align:-3px; fill:none; stroke:var(--blue); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .warn { color:#fbbf24; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="icons/icon-180.png" alt="">
+    <h1>安裝 iPhone 投影筆</h1>
+    <p>只需要做一次，之後從主畫面直接開啟</p>
+  </header>
+
+  <section id="s1" class="step">
+    <h2><span class="num"><span>1</span></span>信任這台電腦的憑證</h2>
+    <ol>
+      <li>點下方按鈕，出現提示時選 <b>允許</b>。</li>
+      <li>打開 <b>設定</b> App，點最上方的 <b>已下載描述檔</b> → <b>安裝</b>。</li>
+      <li>到 <b>設定 → 一般 → 關於本機 → 憑證信任設定</b>，打開 <b>iPhone Pointer Local CA</b>。</li>
+    </ol>
+    <a class="btn" href="/ca.crt">下載憑證</a>
+    <p id="trustState" class="state">檢查中…</p>
+  </section>
+
+  <section id="s2" class="step">
+    <h2><span class="num"><span>2</span></span>開啟遙控器並加入主畫面</h2>
+    <ol>
+      <li>點下方按鈕開啟遙控器。</li>
+      <li>點 Safari 的 <b>分享</b> <svg class="share" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4l4 4M6 11H5a1 1 0 00-1 1v8a1 1 0 001 1h14a1 1 0 001-1v-8a1 1 0 00-1-1h-1"/></svg> → <b>加入主畫面</b>。</li>
+      <li>之後從主畫面的「投影筆」圖示開啟，就是全螢幕。換 Wi‑Fi 也是同一個 App。</li>
+    </ol>
+    <a id="openRemote" class="btn primary" aria-disabled="true">開啟遙控器</a>
+    <p id="nameState" class="state"></p>
+  </section>
+
+  <p class="state">手機和電腦要連同一個 Wi‑Fi。電腦端要先執行 <b>npm start</b>。</p>
+
+  <script>
+    (async () => {
+      const t = new URLSearchParams(location.search).get('t');
+      const trust = document.getElementById('trustState');
+      const open = document.getElementById('openRemote');
+      if (!t) { trust.innerHTML = '<span class="warn">缺少配對碼，請重新掃描電腦上的 QR 碼。</span>'; return; }
+
+      let info;
+      try {
+        info = await (await fetch('/api/remote?t=' + encodeURIComponent(t))).json();
+      } catch {
+        trust.innerHTML = '<span class="warn">配對碼錯誤，請重新掃描電腦上的 QR 碼。</span>';
+        return;
+      }
+      open.href = info.remoteUrl;
+      open.setAttribute('aria-disabled', 'false');
+
+      const ping = (origin) =>
+        fetch(origin + '/manifest.webmanifest?' + Date.now(), { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false);
+
+      // 用 IP 連得上 HTTPS = 憑證已信任；再確認固定名稱（.local）在這個 Wi‑Fi 能不能用
+      const nameState = document.getElementById('nameState');
+      async function check() {
+        if (!(await ping(info.ipOrigin))) {
+          trust.textContent = '尚未信任（完成上面 3 個步驟後會自動變成 ✓）';
+          trust.className = 'state';
+          return setTimeout(check, 2000);
+        }
+        trust.textContent = '✓ 憑證已信任';
+        trust.className = 'state ok';
+        document.getElementById('s1').classList.add('done');
+
+        const host = new URL(info.remoteUrl).hostname;
+        if (await ping(new URL(info.remoteUrl).origin)) {
+          nameState.innerHTML = `✓ 已找到電腦（${host}），換 Wi‑Fi 也能用同一個 App`;
+          nameState.className = 'state ok';
+        } else {
+          nameState.innerHTML = `<span class="warn">這個 Wi‑Fi 找不到 ${host}（可能擋住了 Bonjour）。仍可加入主畫面，App 會自動改用電腦的 IP 連線。</span>`;
+          setTimeout(check, 4000);
+        }
+      }
+      check();
+    })();
+  </script>
+</body>
+</html>

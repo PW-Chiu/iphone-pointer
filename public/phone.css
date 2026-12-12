@@ -1,0 +1,250 @@
+:root {
+  --bg: #07080c; /* 跟背景最底部、App 啟動底色一致：就算 iOS 底部留空也看不出黑條 */
+  --panel: #161a22;
+  --panel-2: #1f2430;
+  --line: #2a3040;
+  --text: #eef1f6;
+  --muted: #8a93a6;
+  --accent: #ff283c;
+  --accent-2: #ff7a59;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --laser: #ff283c;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+}
+/* 主畫面 App 時，iOS 回報的網頁高度會少一條狀態列，最下面就空一條。
+   做法同 remote-control：html 本身和 body 都設成螢幕真正的高度（--app-h，由 phone.js 量），
+   全螢幕的圖層用 fixed + inset:0 0 auto + height，從頂端往下鋪到真正的底部。 */
+:root { --app-h: 100%; }
+html, html body { height: var(--app-h); }
+body { overflow: hidden; touch-action: none; }
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---------- 版面：中間一排三個玻璃方塊 ---------- */
+.remote {
+  position: fixed; inset: 0 0 auto; height: var(--app-h);
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  padding:
+    calc(env(safe-area-inset-top) + 14px)
+    calc(env(safe-area-inset-right) + 18px)
+    calc(env(safe-area-inset-bottom) + 14px)
+    calc(env(safe-area-inset-left) + 18px);
+  isolation: isolate;
+}
+
+/* 背景光暈 */
+.backdrop {
+  position: fixed; inset: 0 0 auto; height: var(--app-h);
+  z-index: -1; overflow: hidden; background: var(--bg);
+}
+.backdrop i {
+  position: absolute; border-radius: 50%; filter: blur(60px); opacity: .55;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+.backdrop i:nth-child(1) { width: 70vmax; height: 70vmax; left: -25vmax; top: -20vmax; background: radial-gradient(circle, #ff2d55, transparent 65%); }
+.backdrop i:nth-child(2) { width: 60vmax; height: 60vmax; right: -25vmax; top: 20%; background: radial-gradient(circle, #5e5ce6, transparent 65%); animation-duration: 22s; animation-delay: -6s; }
+.backdrop i:nth-child(3) { width: 55vmax; height: 55vmax; left: 10%; bottom: -30vmax; background: radial-gradient(circle, #0a84ff, transparent 65%); animation-duration: 26s; animation-delay: -12s; }
+@keyframes drift { to { transform: translate(8vmax, -6vmax) scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .backdrop i { animation: none; } }
+
+.title {
+  align-self: end; margin-bottom: 28px;
+  font-size: 15px; font-weight: 600; letter-spacing: .3em; text-indent: .3em;
+  color: rgba(255,255,255,.55);
+}
+.foot {
+  align-self: start; margin: 26px 0 0;
+  font-size: 13px; letter-spacing: .12em; color: rgba(255,255,255,.45);
+}
+
+/* 玻璃材質：霧化＋飽和、上緣高光、內側折射邊、柔和陰影 */
+.glass {
+  position: relative;
+  background:
+    linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.05) 45%, rgba(255,255,255,.09));
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 -1px 0 rgba(255,255,255,.08),
+    inset 0 0 18px rgba(255,255,255,.06),
+    0 10px 30px rgba(0,0,0,.35);
+}
+.glass::before { /* 左上角的光澤 */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 70% at 20% 0%, rgba(255,255,255,.28), transparent 55%);
+  mix-blend-mode: screen;
+}
+
+.status, .gear {
+  position: absolute; top: calc(env(safe-area-inset-top) + 6px);
+  width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; z-index: 2;
+  background: rgba(255,255,255,.10);
+  -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.4);
+}
+.status { left: calc(env(safe-area-inset-left) + 14px); }
+.gear { right: calc(env(safe-area-inset-right) + 14px); color: rgba(255,255,255,.75); }
+.gear svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); transition: background .3s; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.dot.bad { background: var(--accent); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+
+/* 三個方塊 */
+.pad {
+  --k: min(calc((100vw - 36px - 28px) / 3), 132px);
+  --h: min(calc(var(--k) * 2.3), 46vh); /* 直向拉長，比較好按 */
+  align-self: center;
+  display: grid; grid-template-columns: repeat(3, var(--k)); gap: 14px;
+}
+.key {
+  width: var(--k); height: var(--h);
+  border-radius: calc(var(--k) * .28);
+  display: grid; place-items: center; align-content: center; gap: 6px;
+  color: #fff;
+  transition: transform .12s cubic-bezier(.3,.7,.4,1.4), box-shadow .15s, background .15s;
+}
+.key svg { width: calc(var(--k) * .32); height: calc(var(--k) * .32); fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.key span { font-size: 13px; font-weight: 600; letter-spacing: .08em; color: rgba(255,255,255,.85); }
+.key.pressed { transform: scale(.93); background: linear-gradient(160deg, rgba(255,255,255,.32), rgba(255,255,255,.12)); }
+
+/* 中間的雷射鈕：帶顏色的玻璃 */
+.laser {
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--laser) 30%, transparent), transparent 70%),
+    linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.05) 45%, rgba(255,255,255,.09));
+  border-color: color-mix(in srgb, var(--laser) 45%, rgba(255,255,255,.25));
+}
+.laser .core {
+  width: 30%; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 20%, var(--laser) 42%, color-mix(in srgb, var(--laser) 35%, transparent) 68%, transparent 72%);
+  opacity: .8;
+  transition: opacity .15s, transform .15s;
+}
+.laser .ring {
+  position: absolute; inset: -1px; border-radius: inherit;
+  border: 2px solid var(--laser);
+  opacity: 0;
+}
+.laser-hint {
+  position: absolute; bottom: 12%;
+  font-size: 11px !important; color: rgba(255,255,255,.7) !important; font-weight: 500;
+  transition: opacity .2s;
+}
+.laser.on {
+  transform: scale(.95);
+  border-color: var(--laser);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 0 28px color-mix(in srgb, var(--laser) 45%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--laser) 16%, transparent),
+    0 0 50px color-mix(in srgb, var(--laser) 55%, transparent);
+}
+.laser.on .core { opacity: 1; transform: scale(1.3); }
+.laser.on .ring { animation: pulse 1.1s ease-out infinite; }
+.laser.on .laser-hint { opacity: 0; }
+@keyframes pulse { from { transform: scale(1); opacity: .9; } to { transform: scale(1.18); opacity: 0; } }
+
+/* 不支援 backdrop-filter 時退回半透明 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .status, .gear { background: rgba(40,44,58,.85); }
+}
+
+/* 示範模式：瀏覽器沒有 safe-area，手動留出 iPhone 狀態列與底部橫條的空間 */
+.demo .remote { padding: 62px 18px 34px; }
+.demo .status, .demo .gear { top: 52px; }
+
+/* 橫拿手機：一樣一排三個，方塊依高度縮放 */
+@media (orientation: landscape) {
+  .pad { --k: min(34vh, 150px); --h: min(calc(var(--k) * 1.7), 62vh); gap: 20px; }
+  .title { margin-bottom: 14px; }
+  .foot { margin-top: 14px; }
+}
+
+/* ---------- 加入主畫面提示 ---------- */
+.install-tip {
+  position: fixed; inset: 0; z-index: 10;
+  background: rgba(5, 6, 10, .72);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
+}
+.install-tip[hidden] { display: none; }
+.sheet {
+  width: min(100%, 420px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 24px;
+  padding: 24px; text-align: center;
+}
+.sheet img { border-radius: 14px; }
+.sheet h2 { margin: 12px 0 8px; font-size: 20px; }
+.sheet p { margin: 0 0 18px; color: #c9cfdb; line-height: 1.6; font-size: 15px; }
+.share { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: #4c9bff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sheet-btn { width: 100%; padding: 14px; border-radius: 14px; background: var(--panel-2); font-size: 16px; }
+
+/* ---------- 設定 ---------- */
+dialog {
+  border: 0; border-radius: 20px; padding: 0; width: min(92vw, 380px);
+  background: var(--panel); color: var(--text);
+}
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog form { padding: 22px; display: grid; gap: 16px; max-height: 86vh; overflow-y: auto; touch-action: pan-y; }
+dialog h2 { margin: 0; font-size: 20px; }
+dialog h3 { margin: 6px 0 0; font-size: 15px; color: var(--muted); font-weight: 600; border-top: 1px solid var(--line); padding-top: 14px; }
+dialog label { display: grid; gap: 8px; font-size: 15px; }
+dialog label.row { display: flex; align-items: center; gap: 10px; }
+dialog output { color: var(--muted); font-size: 13px; margin-left: 6px; }
+dialog input[type=range] { width: 100%; accent-color: var(--accent); touch-action: pan-x; }
+dialog .group { display: grid; gap: 16px; }
+dialog .group[hidden] { display: none; }
+dialog select {
+  font: inherit; font-size: 16px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+dialog input[type=text] {
+  font: inherit; font-size: 16px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  -webkit-user-select: text; user-select: text;
+}
+dialog input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+.hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+.primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff; font-weight: 600; padding: 14px; border-radius: 14px; font-size: 17px;
+}
+.swatches { display: flex; align-items: center; gap: 12px; }
+.swatches [data-color] {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 14%, var(--c) 30%, color-mix(in srgb, var(--c) 30%, transparent) 70%);
+}
+.swatches [data-color].on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.swatches .preview { margin-left: auto; padding: 8px 14px; font-size: 14px; background: var(--panel-2); border-radius: 10px; }

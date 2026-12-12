@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iPhone 投影筆 · 配對</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    :root { --bg:#0b0d12; --panel:#161a22; --line:#2a3040; --text:#eef1f6; --muted:#8a93a6; --accent:#ff283c; --ok:#34d399; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:"Segoe UI","Microsoft JhengHei",sans-serif; display:grid; place-items:center; padding:32px; }
+    .wrap { display:grid; grid-template-columns:auto 1fr; gap:40px; align-items:center; max-width:920px; }
+    .qr { background:#fff; padding:14px; border-radius:20px; }
+    .qr img { display:block; width:300px; height:300px; }
+    .tabs { display:flex; gap:6px; margin-top:12px; justify-content:center; }
+    .tabs button { font:inherit; font-size:13px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer; }
+    .tabs button.on { color:var(--text); border-color:#4a5370; }
+    h1 { margin:0 0 6px; font-size:30px; }
+    .sub { color:var(--muted); margin:0 0 24px; }
+    .status { display:inline-flex; align-items:center; gap:10px; padding:10px 16px; border-radius:999px; background:var(--panel); border:1px solid var(--line); font-size:15px; }
+    .dot { width:10px; height:10px; border-radius:50%; background:#fbbf24; }
+    .dot.ok { background:var(--ok); box-shadow:0 0 10px var(--ok); }
+    ol { padding-left:20px; line-height:1.8; color:#cfd5e1; margin:24px 0; }
+    code { background:var(--panel); border:1px solid var(--line); padding:2px 8px; border-radius:6px; font-size:13px; word-break:break-all; }
+    .keys { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:14px; color:var(--muted); }
+    .keys b { color:var(--text); font-weight:600; }
+    .last { margin-left:8px; color:var(--muted); font-size:13px; }
+    @media (max-width:760px) { .wrap { grid-template-columns:1fr; justify-items:center; text-align:center; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="qr"><img id="qr" alt="手機連線 QR 碼"></div>
+      <div class="tabs">
+        <button id="tabSetup" class="on">第一次安裝</button>
+        <button id="tabRemote">已安裝，直接開啟</button>
+      </div>
+    </div>
+    <div>
+      <h1>iPhone 投影筆</h1>
+      <p class="sub">用 iPhone 相機掃描 QR 碼。手機和電腦要連同一個 Wi‑Fi。</p>
+      <div class="status"><span id="dot" class="dot"></span><span id="st">等待手機連線…</span><span id="last" class="last"></span></div>
+      <ol>
+        <li>第一次使用：照手機上的步驟<b>信任憑證</b>，再把遙控器<b>加入主畫面</b>。</li>
+        <li>之後只要在電腦執行 <code>npm start</code>，再從 iPhone 主畫面開啟「投影筆」。</li>
+        <li>開始放映簡報，<b>按住圓鈕</b>對著螢幕揮動，雷射光點就會跟著移動。</li>
+      </ol>
+      <div class="keys">
+        <b>手機畫面</b><span>上一頁、下一頁（← / → 鍵）、雷射圓鈕</span>
+        <b>設定</b><span>長按手機左上角的連線燈 1 秒</span>
+        <b>遙控器網址</b><span><code id="url"></code>（固定，換 Wi‑Fi 不變）</span>
+        <b>電腦 IP</b><span><code id="ips"></code>（只有在 App 連不上時才需要填到手機設定）</span>
+      </div>
+    </div>
+  </div>
+  <script>
+    let info = null, which = 'setup';
+    const $ = (id) => document.getElementById(id);
+    function showQR() {
+      if (!info) return;
+      $('qr').src = which === 'setup' ? info.qr : info.qrRemote;
+      $('tabSetup').classList.toggle('on', which === 'setup');
+      $('tabRemote').classList.toggle('on', which === 'remote');
+    }
+    $('tabSetup').onclick = () => { which = 'setup'; showQR(); };
+    $('tabRemote').onclick = () => { which = 'remote'; showQR(); };
+    async function poll() {
+      try {
+        const first = !info;
+        info = await (await fetch('/api/info')).json();
+        if (first) { $('url').textContent = info.remoteUrl; }
+        $('ips').textContent = info.ips.join('、') || '（沒有網路）';
+        showQR();
+        const on = info.phones > 0;
+        $('dot').className = 'dot' + (on ? ' ok' : '');
+        $('st').textContent = on ? `已連線 ${info.phones} 支手機` : '等待手機連線…';
+        $('last').textContent = info.lastAction && Date.now() - info.lastActionAt < 5000 ? `· ${info.lastAction}` : '';
+      } catch {
+        $('st').textContent = '伺服器未啟動';
+        $('dot').className = 'dot';
+      }
+    }
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>

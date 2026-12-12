@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="投影筆">
+  <meta name="theme-color" content="#07080c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <title>投影筆</title>
+  <link rel="stylesheet" href="phone.css">
+</head>
+<body>
+  <main class="remote">
+    <!-- 連線狀態（不是按鈕；長按 1 秒可開啟設定） -->
+    <div id="status" class="status" aria-live="polite"><span id="dot" class="dot"></span></div>
+    <button type="button" id="gearBtn" class="gear" aria-label="設定"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
+
+    <!-- 玻璃要有東西在後面才看得出來：柔和流動的彩色光暈 -->
+    <div class="backdrop" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <div class="title" aria-hidden="true">投影筆</div>
+
+    <div class="pad">
+      <button id="prevBtn" class="key glass prev" aria-label="上一頁">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
+        <span>上一頁</span>
+      </button>
+      <button id="laserBtn" class="key glass laser" aria-label="按住開啟雷射筆">
+        <span class="ring"></span>
+        <span class="core"></span>
+        <span id="laserHint" class="laser-hint">點一下啟用</span>
+      </button>
+      <button id="nextBtn" class="key glass next" aria-label="下一頁">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>
+        <span>下一頁</span>
+      </button>
+    </div>
+
+    <p class="foot" aria-hidden="true">按住中間 · 揮動手機</p>
+  </main>
+
+  <!-- 在 Safari 裡開啟時，提示加入主畫面 -->
+  <div id="installTip" class="install-tip" hidden>
+    <div class="sheet">
+      <img src="icons/icon-180.png" alt="" width="64" height="64">
+      <h2>加入主畫面</h2>
+      <p>點 Safari 下方的 <b>分享</b> <svg class="share" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4l4 4M6 11H5a1 1 0 00-1 1v8a1 1 0 001 1h14a1 1 0 001-1v-8a1 1 0 00-1-1h-1"/></svg>，選 <b>加入主畫面</b>。之後從主畫面開啟就是全螢幕。</p>
+      <button id="tipClose" class="sheet-btn">先直接使用</button>
+    </div>
+  </div>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>設定</h2>
+      <label>靈敏度 <output id="sensOut"></output>
+        <input id="sens" type="range" min="10" max="120" step="1">
+      </label>
+      <label class="row"><input id="invX" type="checkbox"> 反轉左右</label>
+      <label class="row"><input id="invY" type="checkbox"> 反轉上下</label>
+      <div id="dongleOpts" class="group" hidden>
+        <h3>簡報軟體</h3>
+        <label>按住中間鍵時
+          <select id="app">
+            <option value="ppt">PowerPoint（變成紅色雷射筆）</option>
+            <option value="gslides">Google 簡報（變成雷射筆）</option>
+            <option value="none">只移動滑鼠游標</option>
+          </select>
+        </label>
+        <p class="hint">PowerPoint 與 Google 簡報要在「投影播放中」才會變成雷射筆；沒在播放時請選「只移動滑鼠游標」。</p>
+      </div>
+      <div id="laserOpts" class="group">
+      <h3>雷射光點</h3>
+      <label>大小 <output id="laserSizeOut"></output>
+        <input id="laserSize" type="range" min="20" max="120" step="2">
+      </label>
+      <div class="swatches" role="group" aria-label="雷射顏色">
+        <button type="button" data-color="ff283c" aria-label="紅色"></button>
+        <button type="button" data-color="22e06a" aria-label="綠色"></button>
+        <button type="button" data-color="3b8cff" aria-label="藍色"></button>
+        <button type="button" data-color="ffc21a" aria-label="黃色"></button>
+        <button type="button" id="previewLaser" class="preview">試亮</button>
+      </div>
+      <label class="row"><input id="hideCursor" type="checkbox"> 雷射亮起時隱藏滑鼠箭頭</label>
+      <label class="row"><input id="center" type="checkbox"> 每次按下，光點都從螢幕正中間出現（像羅技簡報筆）</label>
+      <p class="hint">一般不用開。開啟時，按下前先把手機對準螢幕中央。</p>
+      </div>
+      <div id="connOpts" class="group">
+      <h3>連線</h3>
+      <label>電腦位址（一般不用填）
+        <input id="manualHost" type="text" inputmode="decimal" placeholder="例如 192.168.1.23" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <p class="hint">App 會自動找到電腦。只有在某些公共 Wi‑Fi 連不上時，才把電腦配對頁上顯示的 IP 填在這裡。<br><span id="connInfo"></span></p>
+      </div>
+      <p class="hint" id="dongleInfo" hidden></p>
+      <p class="hint" id="diag"></p>
+      <button class="primary">完成</button>
+    </form>
+  </dialog>
+
+  <script src="phone.js"></script>
+</body>
+</html>

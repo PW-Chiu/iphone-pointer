@@ -1,0 +1,14 @@
+{
+  "name": "iPhone 投影筆",
+  "short_name": "投影筆",
+  "description": "把 iPhone 當成簡報遙控器與雷射筆",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07080c",
+  "theme_color": "#07080c",
+  "scope": "/",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
