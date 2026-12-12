@@ -5,12 +5,17 @@
 畫面上只有三個按鈕：**上一頁**、**下一頁**、中間的**雷射圓鈕**。
 按住圓鈕、對著螢幕在空中揮動手機，電腦螢幕上會出現雷射光點並跟著移動，放開就消失。
 
+## 需要什麼
+
+- Windows 電腦，裝好 [Node.js](https://nodejs.org/)（選 LTS 版，一路按下一步即可）
+- iPhone，和電腦連同一個 Wi‑Fi
+
 ## 電腦端
 
-```powershell
-npm install
-npm start
-```
+1. 到 [Releases](https://github.com/PW-Chiu/iphone-pointer/releases) 下載最新版的 **Source code (zip)**，解壓縮到任何資料夾。
+2. 雙擊資料夾裡的 **`start.bat`**。第一次會自動安裝需要的套件，並為這台電腦產生專屬的憑證。
+
+（熟悉指令的話，也可以在資料夾裡執行 `npm install`，再執行 `npm start`。）
 
 電腦會打開配對頁 `http://localhost:3001/`，上面有 QR 碼。
 第一次執行時 Windows 防火牆會詢問，請勾 **私人網路** 並允許。
