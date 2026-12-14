@@ -86,10 +86,12 @@
 
   function candidates(pc) {
     const list = [];
+    const ips = (pc.ips || []).map((ip) => (ip.includes(':') ? ip : `${ip}:${PORT}`));
     if (pc.host) list.push(`${pc.host}:${PORT}`);
+    list.push(...ips.slice(0, 3)); // 這台電腦最近用過的 IP（有些電腦的 .local 名稱在網路上找不到）
     list.push(location.host);
     if (cfg.manualHost) list.push(cfg.manualHost.includes(':') ? cfg.manualHost : `${cfg.manualHost}:${PORT}`);
-    for (const ip of pc.ips || []) list.push(`${ip}:${PORT}`);
+    list.push(...ips.slice(3));
     return [...new Set(list)];
   }
 
@@ -428,8 +430,13 @@
     const code = input.value.replace(/\s+/g, '').toLowerCase();
     const msg = $('#pcMsg');
     if (!/^[0-9a-z_-]{4,64}$/.test(code)) { msg.textContent = '配對碼格式不對，請照電腦配對頁上顯示的輸入。'; return; }
+    const ipInput = $('#pcIp');
+    const ip = ipInput.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (ip && !/^[0-9a-z.-]+(:\d+)?$/i.test(ip)) { msg.textContent = '電腦 IP 格式不對，例如 192.168.1.23。'; return; }
     let pc = pcs.find((p) => p.token === code);
     if (!pc) { pc = { token: code, ips: [] }; pcs.push(pc); }
+    if (ip) pc.ips = [ip, ...(pc.ips || []).filter((x) => x !== ip)];
+    ipInput.value = '';
     await guessHost(pc);
     savePCs();
     input.value = '';
@@ -446,14 +453,14 @@
       showPcName();
       reconnect();
     } else {
-      msg.textContent = '已加入清單，但現在找不到它。請確認那台電腦有開著程式、和手機在同一個網路，而且已經用 Safari 掃描它的 QR 碼信任過憑證。';
+      msg.textContent = '已加入清單，但現在連不上它。請確認：① 那台電腦有開著程式、和手機在同一個網路；② 已經在 Safari 掃描它的 QR 碼，安裝並在「設定 → 一般 → 關於本機 → 憑證信任設定」打開它的憑證；③ 找不到時，把它配對頁上的「電腦 IP」也填進來。';
     }
     renderPcs();
   });
   $('#gearBtn').addEventListener('click', () => dlg.showModal());
 
   // 設定最下面顯示版本與螢幕數據（排查顯示問題用）
-  const APP_VERSION = 'v16';
+  const APP_VERSION = 'v17';
   function showDiag() {
     const probe = document.createElement('div');
     probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
