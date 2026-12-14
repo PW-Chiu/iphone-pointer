@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import dgram from 'node:dgram';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +50,26 @@ function loadPcName() {
 let pcName = loadPcName();
 
 // ---------- 網路位址 ----------
+// 「真正連到網路的那張網卡」的 IP：問系統「要往外連時會用哪個位址」（UDP connect 不會真的送出封包）。
+// 電腦上有 VPN、虛擬網卡、第二張網卡時，QR 碼才不會用錯 IP。
+let primaryIP = null;
+function detectPrimary() {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    const done = (ip) => { try { s.close(); } catch {} resolve(ip); };
+    s.on('error', () => done(null));
+    try {
+      s.connect(53, '8.8.8.8', () => {
+        let ip = null;
+        try { ip = s.address().address; } catch {}
+        // Tailscale 等 VPN 用的 100.64.0.0/10：手機通常連不到，不當成主要位址
+        if (ip && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) ip = null;
+        done(ip);
+      });
+    } catch { done(null); }
+  });
+}
+
 function lanInterfaces() {
   const list = [];
   for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
@@ -58,7 +79,7 @@ function lanInterfaces() {
       list.push({ address: a.address, netmask: a.netmask });
     }
   }
-  const rank = (ip) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : ip.startsWith('172.') ? 2 : 3);
+  const rank = (ip) => (ip === primaryIP ? -1 : ip.startsWith('169.254.') ? 9 : ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : ip.startsWith('172.') ? 2 : 3);
   return list.sort((a, b) => rank(a.address) - rank(b.address));
 }
 const lanIPs = () => lanInterfaces().map((i) => i.address);
@@ -116,6 +137,7 @@ const remoteUrl = `https://${NAME}:${PHONE_PORT}/?t=${TOKEN}`;
 // 這台電腦專屬的名稱，例如 iphone-pointer-3fa2c1d0.local：兩台電腦都在時，手機用它找到「指定的那台」
 const UNIQUE_NAME = NAME.replace(/\.local$/, '') + '-' + PC_ID + '.local';
 
+primaryIP = await detectPrimary();
 let ips = lanIPs();
 let setupUrl = '';
 const updateSetupUrl = () => { setupUrl = `http://${ips[0] || '127.0.0.1'}:${HTTP_PORT}/setup?t=${TOKEN}`; };
@@ -142,9 +164,11 @@ const mdns = startMdns([NAME, UNIQUE_NAME], lanInterfaces);
 
 // 每 5 秒檢查網路是否改變（換 Wi‑Fi、插拔網路線）：更新 mDNS 與憑證，不用重開程式
 setInterval(async () => {
-  if (!mdns.refresh()) return;
+  primaryIP = await detectPrimary();
+  const changed = mdns.refresh();
   ips = lanIPs();
-  updateSetupUrl();
+  updateSetupUrl(); // 主要網卡可能換了（例如插上網路線），QR 碼跟著更新
+  if (!changed) return;
   try {
     certs = await loadCerts(DATA, certHosts());
     phoneServer.setSecureContext({ key: certs.key, cert: certs.cert });
