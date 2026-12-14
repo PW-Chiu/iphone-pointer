@@ -16,8 +16,8 @@
 </head>
 <body>
   <main class="remote">
-    <!-- 連線狀態（不是按鈕；長按 1 秒可開啟設定） -->
-    <div id="status" class="status" aria-live="polite"><span id="dot" class="dot"></span></div>
+    <!-- 連線狀態與目前的電腦（點一下可切換電腦） -->
+    <button type="button" id="status" class="status" aria-live="polite" aria-label="選擇電腦"><span id="dot" class="dot"></span><span id="pcName" class="pc-name"></span></button>
     <button type="button" id="gearBtn" class="gear" aria-label="設定"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
 
     <!-- 玻璃要有東西在後面才看得出來：柔和流動的彩色光暈 -->
@@ -53,6 +53,21 @@
       <button id="tipClose" class="sheet-btn">先直接使用</button>
     </div>
   </div>
+
+  <dialog id="pcPicker">
+    <form method="dialog">
+      <h2>選擇電腦</h2>
+      <div id="pcList" class="pc-list"></div>
+      <h3>新增電腦</h3>
+      <label>配對碼（在那台電腦的配對頁上）
+        <input id="pcCode" type="text" placeholder="例如 1a2b 3c4d 5e6f" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <button type="button" id="pcAdd" class="secondary">加入</button>
+      <p class="hint" id="pcMsg" aria-live="polite"></p>
+      <p class="hint">第一次用那台電腦時，要先用 Safari 掃描它配對頁上的 QR 碼，照步驟信任憑證，再回來這裡輸入配對碼。</p>
+      <button class="primary">完成</button>
+    </form>
+  </dialog>
 
   <dialog id="settings">
     <form method="dialog">

@@ -19,8 +19,51 @@
   window.addEventListener('scroll', () => { if (scrollX || scrollY) window.scrollTo(0, 0); });
   // USB 接收器版：網頁由接收器本身提供（tools/build-dongle.js 會加上這個旗標）
   const DONGLE = window.PTR_DONGLE === true;
-  const token = new URLSearchParams(location.search).get('t') || localStorage.getItem('ptrToken');
-  if (token) localStorage.setItem('ptrToken', token);
+  // ---------- 配對過的電腦 ----------
+  // 每台電腦記成 { token, id, name, host, ips }。同一個網路有好幾台電腦時，從左上角選要控制哪一台。
+  // 主畫面 App 和 Safari 的儲存空間是分開的，所以第二台以後的電腦，是在 App 裡輸入它的配對碼加入。
+  const urlToken = new URLSearchParams(location.search).get('t');
+  let pcs = JSON.parse(localStorage.getItem('ptrPCs') || 'null');
+  if (!Array.isArray(pcs)) {
+    pcs = []; // 舊版只記一台：搬到清單裡
+    const old = localStorage.getItem('ptrToken');
+    if (old) pcs.push({ token: old, ips: JSON.parse(localStorage.getItem('ptrIPs') || '[]') });
+  }
+  let curToken = localStorage.getItem('ptrCur');
+  if (urlToken && !pcs.some((p) => p.token === urlToken)) { pcs.push({ token: urlToken, ips: [] }); curToken = urlToken; }
+  if (!pcs.some((p) => p.token === curToken)) curToken = pcs[0] ? pcs[0].token : null;
+  const savePCs = () => {
+    localStorage.setItem('ptrPCs', JSON.stringify(pcs));
+    if (curToken) localStorage.setItem('ptrCur', curToken); else localStorage.removeItem('ptrCur');
+  };
+  savePCs();
+  const curPC = () => pcs.find((p) => p.token === curToken) || null;
+  const pcLabel = (pc) => pc.name || `電腦 ${pcs.indexOf(pc) + 1}`;
+
+  // 電腦專屬的 .local 名稱由配對碼推算（和電腦端相同算法），還沒連上過也找得到
+  async function guessHost(pc) {
+    if (pc.host || !window.crypto || !crypto.subtle) return;
+    try {
+      const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pc:' + pc.token));
+      const hex = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      pc.host = `iphone-pointer-${hex.slice(0, 8)}.local`;
+    } catch {}
+  }
+  function mergeIPs(pc, msg) {
+    const ips = msg.slice(6).split(',').filter(Boolean);
+    pc.ips = [...new Set([...ips, ...(pc.ips || [])])].slice(0, 8); // 記住這台電腦的 IP（最多 8 個），.local 不通時備用
+    savePCs();
+  }
+  function applyInfo(pc, msg) {
+    try {
+      const i = JSON.parse(msg.slice(5));
+      if (i.name) pc.name = String(i.name).slice(0, 30);
+      if (i.id) pc.id = i.id;
+      if (i.host) pc.host = i.host;
+      savePCs();
+      showPcName();
+    } catch {}
+  }
 
   // ---------- 設定 ----------
   const DEFAULTS = { sens: 35, invX: false, invY: false, laserSize: 48, laserColor: 'ff283c', hideCursor: true, center: false, app: 'ppt' };
@@ -30,33 +73,37 @@
   applyColor();
 
   // ---------- 連線 ----------
-  // 依序嘗試：固定名稱（iphone-pointer.local）→ 手動填的電腦位址 → 之前記住的電腦 IP。
-  // App 的網址永遠不變，換 Wi‑Fi 也不用重新加入主畫面。
+  // 依序嘗試：這台電腦專屬的名稱 → 共用名稱（iphone-pointer.local）→ 手動填的位址 → 之前記住的 IP。
+  // 連到別台電腦（配對碼不對）會被拒絕，就換下一個位址。
   let ws = null;
   let retry = 0;
   let attempt = 0;
   const dot = $('#dot');
   const PORT = location.port || '443';
-  const knownIPs = () => JSON.parse(localStorage.getItem('ptrIPs') || '[]');
 
-  function candidates() {
-    const list = [location.host];
+  function candidates(pc) {
+    const list = [];
+    if (pc.host) list.push(`${pc.host}:${PORT}`);
+    list.push(location.host);
     if (cfg.manualHost) list.push(cfg.manualHost.includes(':') ? cfg.manualHost : `${cfg.manualHost}:${PORT}`);
-    for (const ip of knownIPs()) list.push(`${ip}:${PORT}`);
+    for (const ip of pc.ips || []) list.push(`${ip}:${PORT}`);
     return [...new Set(list)];
   }
 
   function connect() {
     if (DEMO) { dot.className = 'dot ok'; sendStyle(); return; }
-    if (!token && !DONGLE) { dot.className = 'dot bad'; return; }
-    const list = DONGLE ? [location.host] : candidates();
+    const pc = DONGLE ? null : curPC();
+    if (!DONGLE && !pc) { dot.className = 'dot bad'; return; }
+    const list = DONGLE ? [location.host] : candidates(pc);
     const host = list[attempt % list.length];
     dot.className = 'dot';
     let opened = false;
-    const sock = new WebSocket(DONGLE ? `wss://${host}/ws` : `wss://${host}/ws?t=${encodeURIComponent(token)}`);
+    const sock = new WebSocket(DONGLE ? `wss://${host}/ws` : `wss://${host}/ws?t=${encodeURIComponent(pc.token)}`);
     ws = sock;
     const giveUp = setTimeout(() => { if (!opened) sock.close(); }, 3000);
-    sock.onopen = () => {
+    // 收到電腦的第一個訊息才算連上（配對碼不對的電腦會直接拒絕，不會送訊息）
+    const markOpen = () => {
+      if (opened) return;
       opened = true;
       clearTimeout(giveUp);
       retry = 0;
@@ -64,28 +111,62 @@
       sendStyle();
       laserShown = false;
       syncLaser();
+      if (picker.open) renderPcs();
     };
     sock.onmessage = (e) => {
+      if (ws !== sock) return;
       const msg = String(e.data);
-      if (msg.startsWith('dongle ')) showDongleInfo(msg.split(' ')[1]);
-      if (msg.startsWith('hello ')) {
-        // 記住這台電腦的 IP（最多 8 個），之後 .local 不通時備用
-        const ips = msg.slice(6).split(',').filter(Boolean);
-        const merged = [...new Set([...ips, ...knownIPs()])].slice(0, 8);
-        localStorage.setItem('ptrIPs', JSON.stringify(merged));
-      }
+      if (msg.startsWith('dongle ')) { markOpen(); showDongleInfo(msg.split(' ')[1]); }
+      else if (msg.startsWith('hello ')) { markOpen(); mergeIPs(pc, msg); }
+      else if (msg.startsWith('info ')) { markOpen(); applyInfo(pc, msg); }
     };
-    sock.onclose = (e) => {
+    sock.onclose = () => {
       clearTimeout(giveUp);
       if (ws !== sock) return;
       dot.className = 'dot bad';
-      if (e.code === 4001) return; // 配對碼錯誤，不重試
-      if (!opened) attempt++;      // 這個位址連不上，換下一個
-      else attempt = 0;            // 原本連得上的斷線了，從固定名稱重新開始
+      if (!opened) attempt++;      // 這個位址連不上（或是別台電腦），換下一個
+      else attempt = 0;            // 原本連得上的斷線了，從頭重新找
       const wrapped = attempt > 0 && attempt % list.length === 0;
-      setTimeout(connect, wrapped ? Math.min(4000, 500 * ++retry) : 100);
+      setTimeout(() => { if (ws === sock) connect(); }, wrapped ? Math.min(4000, 500 * ++retry) : 100);
     };
   }
+  function reconnect() {
+    retry = 0;
+    attempt = 0;
+    const old = ws;
+    ws = null;
+    if (old) try { old.close(); } catch {}
+    connect();
+  }
+
+  // 只問一下某台電腦在不在線上（選擇電腦的清單用），不影響目前的連線
+  function probe(pc) {
+    return new Promise((resolve) => {
+      const list = candidates(pc);
+      let i = 0;
+      const next = () => {
+        if (i >= list.length) return resolve(false);
+        const s = new WebSocket(`wss://${list[i++]}/ws?t=${encodeURIComponent(pc.token)}&probe=1`);
+        let done = false;
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { s.close(); } catch {}
+          ok ? resolve(true) : next();
+        };
+        const timer = setTimeout(() => finish(false), 2500);
+        s.onmessage = (e) => {
+          const msg = String(e.data);
+          if (msg.startsWith('info ')) { applyInfo(pc, msg); finish(true); }
+          else if (msg.startsWith('hello ')) { mergeIPs(pc, msg); setTimeout(() => finish(true), 400); } // 舊版電腦沒有 info
+        };
+        s.onclose = () => finish(false);
+      };
+      next();
+    });
+  }
+
   // 示範模式（demo.html 內嵌）：不連電腦，把指令交給外層的模擬投影幕
   const DEMO = new URLSearchParams(location.search).get('demo') === '1' && window.parent !== window;
   const send = DEMO
@@ -270,17 +351,106 @@
 
 
 
-  // ---------- 設定（長按左上角的連線燈 1 秒）----------
+  // ---------- 設定（右上角齒輪）----------
   const dlg = $('#settings');
-  let holdTimer = 0;
   const statusEl = $('#status');
-  statusEl.addEventListener('pointerdown', () => { holdTimer = setTimeout(() => dlg.showModal(), 1000); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => statusEl.addEventListener(ev, () => clearTimeout(holdTimer)));
-  statusEl.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+
+  // ---------- 選擇電腦（點左上角的電腦名稱）----------
+  const picker = $('#pcPicker');
+  function showPcName() {
+    const el = $('#pcName');
+    const pc = curPC();
+    el.textContent = DONGLE ? 'USB 接收器' : pc ? pcLabel(pc) : DEMO ? '' : '尚未配對';
+    statusEl.classList.toggle('named', !!el.textContent);
+  }
+  const pcState = new Map(); // token → 'checking' | 'online' | 'offline'
+  function renderPcs() {
+    const list = $('#pcList');
+    list.textContent = '';
+    if (!pcs.length) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = '還沒有配對任何電腦。';
+      list.appendChild(p);
+    }
+    for (const pc of pcs) {
+      const row = document.createElement('div');
+      row.className = 'pc-row' + (pc.token === curToken ? ' cur' : '');
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'pc-pick';
+      const st = pc.token === curToken ? (dot.classList.contains('ok') ? 'online' : 'checking') : pcState.get(pc.token);
+      const label = { online: '線上', offline: '找不到', checking: '尋找中…' }[st] || '';
+      pick.innerHTML = '<span class="pc-dot"></span><span class="pc-text"><b></b><small></small></span>';
+      pick.querySelector('.pc-dot').classList.add(st || 'checking');
+      pick.querySelector('b').textContent = pcLabel(pc);
+      pick.querySelector('small').textContent = (pc.token === curToken ? '使用中 · ' : '') + label;
+      pick.addEventListener('click', () => {
+        if (pc.token !== curToken) { curToken = pc.token; savePCs(); showPcName(); reconnect(); }
+        picker.close();
+      });
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'pc-del';
+      del.setAttribute('aria-label', '移除 ' + pcLabel(pc));
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        if (!confirm(`移除「${pcLabel(pc)}」？之後要再用，需重新輸入它的配對碼。`)) return;
+        pcs = pcs.filter((p) => p !== pc);
+        if (curToken === pc.token) { curToken = pcs[0] ? pcs[0].token : null; showPcName(); reconnect(); }
+        savePCs();
+        renderPcs();
+      });
+      row.append(pick, del);
+      list.appendChild(row);
+    }
+  }
+  function checkPcs() {
+    for (const pc of pcs) {
+      if (pc.token === curToken) continue;
+      pcState.set(pc.token, 'checking');
+      probe(pc).then((ok) => { pcState.set(pc.token, ok ? 'online' : 'offline'); if (picker.open) renderPcs(); });
+    }
+  }
+  statusEl.addEventListener('click', () => {
+    if (DONGLE || DEMO) return;
+    $('#pcMsg').textContent = '';
+    renderPcs();
+    picker.showModal();
+    checkPcs();
+  });
+  // 新增電腦：輸入那台電腦配對頁上的配對碼
+  $('#pcAdd').addEventListener('click', async () => {
+    const input = $('#pcCode');
+    const code = input.value.replace(/\s+/g, '').toLowerCase();
+    const msg = $('#pcMsg');
+    if (!/^[0-9a-z_-]{4,64}$/.test(code)) { msg.textContent = '配對碼格式不對，請照電腦配對頁上顯示的輸入。'; return; }
+    let pc = pcs.find((p) => p.token === code);
+    if (!pc) { pc = { token: code, ips: [] }; pcs.push(pc); }
+    await guessHost(pc);
+    savePCs();
+    input.value = '';
+    msg.textContent = '尋找這台電腦…';
+    pcState.set(pc.token, 'checking');
+    renderPcs();
+    const ok = await probe(pc);
+    pcState.set(pc.token, ok ? 'online' : 'offline');
+    if (ok) {
+      msg.textContent = `已加入「${pcLabel(pc)}」，現在控制這台。`;
+      if (curToken) pcState.set(curToken, dot.classList.contains('ok') ? 'online' : 'offline');
+      curToken = pc.token;
+      savePCs();
+      showPcName();
+      reconnect();
+    } else {
+      msg.textContent = '已加入清單，但現在找不到它。請確認那台電腦有開著程式、和手機在同一個網路，而且已經用 Safari 掃描它的 QR 碼信任過憑證。';
+    }
+    renderPcs();
+  });
   $('#gearBtn').addEventListener('click', () => dlg.showModal());
 
   // 設定最下面顯示版本與螢幕數據（排查顯示問題用）
-  const APP_VERSION = 'v14';
+  const APP_VERSION = 'v15';
   function showDiag() {
     const probe = document.createElement('div');
     probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
@@ -329,9 +499,13 @@
     cfg.manualHost = hostInput.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     hostInput.value = cfg.manualHost;
     save();
-    attempt = cfg.manualHost ? 1 : 0; // 立刻改連這個位址
+    const pc = curPC();
+    const at = pc && cfg.manualHost ? Math.max(0, candidates(pc).findIndex((h) => h.startsWith(cfg.manualHost))) : 0;
     retry = 0;
-    if (ws) { const old = ws; ws = null; old.close(); }
+    const old = ws;
+    ws = null;
+    if (old) try { old.close(); } catch {}
+    attempt = at; // 立刻改連這個位址
     connect();
   });
   $('#connInfo').textContent = `App 網址：${location.host}`;
@@ -376,5 +550,6 @@
   }
 
   keepAwake();
-  connect();
+  showPcName();
+  Promise.all(pcs.map(guessHost)).finally(() => { savePCs(); connect(); });
 })();

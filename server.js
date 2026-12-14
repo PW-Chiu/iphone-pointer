@@ -37,6 +37,17 @@ function loadToken() {
 }
 const TOKEN = loadToken();
 
+// ---------- 這台電腦的身分（同一個網路有好幾台電腦時，手機靠這個分辨）----------
+// 編號由配對碼推算（固定不變，但不會洩漏配對碼）；名稱預設用 Windows 的電腦名稱，可在配對頁修改
+const PC_ID = crypto.createHash('sha256').update('pc:' + TOKEN).digest('hex').slice(0, 8);
+const NAME_FILE = path.join(DATA, 'name.txt');
+const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 30);
+function loadPcName() {
+  try { const n = cleanName(fs.readFileSync(NAME_FILE, 'utf8')); if (n) return n; } catch {}
+  return cleanName(process.env.PTR_PC_NAME) || os.hostname();
+}
+let pcName = loadPcName();
+
 // ---------- 網路位址 ----------
 function lanInterfaces() {
   const list = [];
@@ -77,6 +88,8 @@ const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(re
 // 固定名稱：主畫面 App 永遠用這個網址，換 Wi‑Fi 也不變
 const NAME = (process.env.PTR_NAME || 'iphone-pointer').toLowerCase().replace(/\.local$/, '') + '.local';
 const remoteUrl = `https://${NAME}:${PHONE_PORT}/?t=${TOKEN}`;
+// 這台電腦專屬的名稱，例如 iphone-pointer-3fa2c1d0.local：兩台電腦都在時，手機用它找到「指定的那台」
+const UNIQUE_NAME = NAME.replace(/\.local$/, '') + '-' + PC_ID + '.local';
 
 let ips = lanIPs();
 let setupUrl = '';
@@ -86,7 +99,7 @@ updateSetupUrl();
 const controller = createController();
 const state = { phones: 0, connects: 0, dropped: 0, lastAction: null, lastActionAt: null };
 
-const certHosts = () => [NAME, ...ips, 'localhost'];
+const certHosts = () => [NAME, UNIQUE_NAME, ...ips, 'localhost'];
 let certs = await loadCerts(DATA, certHosts());
 
 // 遙控器（HTTPS）
@@ -100,7 +113,7 @@ const phoneServer = https.createServer({ key: certs.key, cert: certs.cert }, (re
   serveFile(res, url.pathname.slice(1));
 });
 
-const mdns = startMdns(NAME, lanInterfaces);
+const mdns = startMdns([NAME, UNIQUE_NAME], lanInterfaces);
 
 // 每 5 秒檢查網路是否改變（換 Wi‑Fi、插拔網路線）：更新 mDNS 與憑證，不用重開程式
 setInterval(async () => {
@@ -123,11 +136,19 @@ wss.on('connection', (ws, req) => {
     ws.close(4001, 'bad token');
     return;
   }
+  // 手機的「選擇電腦」清單用：只查詢這台電腦在不在線上，不算一次連線
+  if (url.searchParams.has('probe')) {
+    ws.send('hello ' + ips.join(','));
+    ws.send(infoMessage());
+    setTimeout(() => ws.close(1000), 200);
+    return;
+  }
   state.phones++;
   state.connects++;
   console.log(`📱 手機已連線（${req.socket.remoteAddress}），目前 ${state.phones} 台`);
   // 告訴 App 這台電腦目前的 IP，萬一某個 Wi‑Fi 擋住 .local 名稱，App 可改用 IP 連線
   ws.send('hello ' + ips.join(','));
+  ws.send(infoMessage()); // 這台電腦的編號、名稱與專屬網址
 
   ws.alive = true;
   ws.laserAt = 0; // 這支手機最後一次說「雷射亮著」的時間
@@ -209,6 +230,10 @@ setInterval(() => {
   }
 }, 5000);
 
+function infoMessage() {
+  return 'info ' + JSON.stringify({ id: PC_ID, name: pcName, host: UNIQUE_NAME });
+}
+
 function clampNum(s) {
   const n = Number(s);
   if (!Number.isFinite(n)) return null;
@@ -248,7 +273,23 @@ const httpServer = http.createServer(async (req, res) => {
     const qr = await QRCode.toDataURL(setupUrl, { margin: 1, width: 360 });
     const qrRemote = await QRCode.toDataURL(remoteUrl, { margin: 1, width: 360 });
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ setupUrl, remoteUrl, qr, qrRemote, ips, laserOn, ...state, cmds: controller.stats || null }));
+    return res.end(JSON.stringify({ setupUrl, remoteUrl, qr, qrRemote, ips, laserOn, pcName, pcId: PC_ID, token: TOKEN, ...state, cmds: controller.stats || null }));
+  }
+  if (url.pathname === '/api/name' && req.method === 'POST') {
+    // 配對頁修改電腦名稱（自訂標頭：別的網站無法從瀏覽器偷偷改）
+    if (req.headers['x-ptr-name'] !== '1') { res.writeHead(403); return res.end(); }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 1000) req.destroy(); });
+    req.on('end', () => {
+      let n = '';
+      try { n = cleanName(JSON.parse(body).name); } catch {}
+      if (n) { fs.writeFileSync(NAME_FILE, n); pcName = n; }
+      else { fs.rmSync(NAME_FILE, { force: true }); pcName = loadPcName(); }
+      for (const c of wss.clients) try { c.send(infoMessage()); } catch {}
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ pcName }));
+    });
+    return;
   }
   if (url.pathname === '/api/quit' && req.method === 'POST') {
     // stop.bat 用：自訂標頭讓別的網站無法從瀏覽器偷偷關掉伺服器

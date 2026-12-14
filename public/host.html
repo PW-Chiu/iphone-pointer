@@ -24,6 +24,10 @@
     code { background:var(--panel); border:1px solid var(--line); padding:2px 8px; border-radius:6px; font-size:13px; word-break:break-all; }
     .keys { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:14px; color:var(--muted); }
     .keys b { color:var(--text); font-weight:600; }
+    .name { display:flex; gap:8px; align-items:center; margin:0 0 18px; }
+    .name input { font:inherit; font-size:15px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; width:240px; }
+    .name button { font:inherit; font-size:14px; color:var(--text); background:#2a3040; border:0; border-radius:10px; padding:9px 14px; cursor:pointer; }
+    .name .saved { color:var(--ok); font-size:13px; }
     .last { margin-left:8px; color:var(--muted); font-size:13px; }
     @media (max-width:760px) { .wrap { grid-template-columns:1fr; justify-items:center; text-align:center; } }
   </style>
@@ -40,6 +44,11 @@
     <div>
       <h1>iPhone 投影筆</h1>
       <p class="sub">用 iPhone 相機掃描 QR 碼。手機和電腦要連同一個 Wi‑Fi。</p>
+      <form class="name" id="nameForm">
+        <label for="pcName">電腦名稱</label>
+        <input id="pcName" maxlength="30" placeholder="例如：會議室電腦" autocomplete="off">
+        <button>儲存</button><span id="saved" class="saved"></span>
+      </form>
       <div class="status"><span id="dot" class="dot"></span><span id="st">等待手機連線…</span><span id="last" class="last"></span></div>
       <ol>
         <li>第一次使用：照手機上的步驟<b>信任憑證</b>，再把遙控器<b>加入主畫面</b>。</li>
@@ -48,8 +57,9 @@
       </ol>
       <div class="keys">
         <b>手機畫面</b><span>上一頁、下一頁（← / → 鍵）、雷射圓鈕</span>
-        <b>設定</b><span>長按手機左上角的連線燈 1 秒</span>
+        <b>設定</b><span>手機右上角的齒輪</span>
         <b>遙控器網址</b><span><code id="url"></code>（固定，換 Wi‑Fi 不變）</span>
+        <b>配對碼</b><span><code id="code"></code>（加入第二台以後的電腦：手機點左上角的電腦名稱 → 新增電腦，輸入這組碼）</span>
         <b>電腦 IP</b><span><code id="ips"></code>（只有在 App 連不上時才需要填到手機設定）</span>
       </div>
     </div>
@@ -69,7 +79,7 @@
       try {
         const first = !info;
         info = await (await fetch('/api/info')).json();
-        if (first) { $('url').textContent = info.remoteUrl; }
+        if (first) { $('url').textContent = info.remoteUrl; $('pcName').value = info.pcName; $('code').textContent = info.token.replace(/(.{4})(?=.)/g, '$1 '); }
         $('ips').textContent = info.ips.join('、') || '（沒有網路）';
         showQR();
         const on = info.phones > 0;
@@ -81,6 +91,15 @@
         $('dot').className = 'dot';
       }
     }
+    // 電腦名稱：顯示在手機的「選擇電腦」清單裡
+    $('nameForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/name', { method: 'POST', headers: { 'X-Ptr-Name': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('pcName').value }) });
+      const j = await r.json();
+      $('pcName').value = j.pcName;
+      $('saved').textContent = '已儲存';
+      setTimeout(() => { $('saved').textContent = ''; }, 2000);
+    };
     poll();
     setInterval(poll, 1000);
   </script>

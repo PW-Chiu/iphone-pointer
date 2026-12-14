@@ -1,6 +1,6 @@
 // Service Worker：把遙控器畫面存在手機上。
 // 就算這個 Wi‑Fi 擋住了 iphone-pointer.local，App 仍能打開，再改用電腦的 IP 連線。
-const CACHE = 'pointer-v14';
+const CACHE = 'pointer-v15';
 const SHELL = ['/', '/phone.css', '/phone.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

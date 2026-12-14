@@ -19,11 +19,13 @@ export function pickAddress(ifaces, from) {
 }
 
 /**
- * @param {string} name  例如 'iphone-pointer.local'
+ * @param {string|string[]} name  例如 'iphone-pointer.local'；可以給多個名稱
+ *   （共用名稱 + 這台電腦專屬的名稱，同一個網路有兩台電腦時手機才分得出來）
  * @param {() => {address: string, netmask: string}[]} getInterfaces 目前的區網介面
  */
 export function startMdns(name, getInterfaces, log = console.log) {
-  const lname = name.toLowerCase();
+  const names = [].concat(name);
+  const lnames = names.map((n) => n.toLowerCase());
   let instances = [];
   let current = '';
 
@@ -46,18 +48,20 @@ export function startMdns(name, getInterfaces, log = console.log) {
       }
       m.on('error', (err) => log(`[mDNS] ${address}：${err.message}`));
       m.on('query', (packet, rinfo) => {
-        const asked = (packet.questions || []).some(
-          (q) => q.name && q.name.toLowerCase() === lname && (q.type === 'A' || q.type === 'ANY')
-        );
-        if (!asked) return;
+        const asked = names.filter((n, i) => (packet.questions || []).some(
+          (q) => q.name && q.name.toLowerCase() === lnames[i] && (q.type === 'A' || q.type === 'ANY')
+        ));
+        if (!asked.length) return;
         // 收到查詢的網卡負責回覆，但回答的是「問的人那個網段」的 IP
-        const answer = { answers: [{ name, type: 'A', ttl: 120, flush: true, data: responderFor(rinfo.address) }] };
+        const data = responderFor(rinfo.address);
+        const answer = { answers: asked.map((n) => ({ name: n, type: 'A', ttl: 120, flush: true, data })) };
         // 一次性查詢（來源埠不是 5353）要直接回給對方；一般查詢用多播回覆
         if (rinfo.port !== 5353) m.respond(answer, { port: rinfo.port, address: rinfo.address });
         else m.respond(answer);
       });
       // 啟動時主動宣告一次（從各自的網卡送出），讓 iPhone 的快取更新到新 IP
-      m.respond({ answers: [{ name, type: 'A', ttl: 120, flush: true, data: address }] });      instances.push(m);
+      m.respond({ answers: names.map((n) => ({ name: n, type: 'A', ttl: 120, flush: true, data: address })) });
+      instances.push(m);
     }
   }
 
@@ -67,7 +71,7 @@ export function startMdns(name, getInterfaces, log = console.log) {
     if (key === current) return false;
     current = key;
     open(ifaces);
-    log(`[mDNS] ${name} → ${ifaces.map((i) => i.address).join(', ') || '（沒有網路）'}`);
+    log(`[mDNS] ${names.join('、')} → ${ifaces.map((i) => i.address).join(', ') || '（沒有網路）'}`);
     return true;
   }
 
