@@ -82,6 +82,31 @@ function notFound(res) {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('找不到');
 }
+// ---------- 擋住猜配對碼的人 ----------
+// 同一個來源 10 分鐘內輸錯 10 次，就封鎖 15 分鐘（在公共 Wi‑Fi 上使用時的保護）
+const FAIL_LIMIT = 10, FAIL_WINDOW = 10 * 60000, BLOCK_TIME = 15 * 60000;
+const fails = new Map(); // ip → { n, first, until }
+const ipOf = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+function isBlocked(ip) {
+  const f = fails.get(ip);
+  return !!(f && f.until > Date.now());
+}
+function noteFail(ip) {
+  const now = Date.now();
+  let f = fails.get(ip);
+  if (!f || now - f.first > FAIL_WINDOW) f = { n: 0, first: now, until: 0 };
+  f.n++;
+  if (f.n >= FAIL_LIMIT && !f.until) {
+    f.until = now + BLOCK_TIME;
+    console.log(`🚫 ${ip} 配對碼錯太多次，封鎖 15 分鐘`);
+  }
+  fails.set(ip, f);
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, f] of fails) if (f.until < now && now - f.first > FAIL_WINDOW) fails.delete(ip);
+}, 60000);
+
 const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 
 // ---------- 主程式 ----------
@@ -132,10 +157,17 @@ setInterval(async () => {
 const wss = new WebSocketServer({ server: phoneServer, path: '/ws' });
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'https://x');
+  const ip = ipOf(req);
+  if (isBlocked(ip)) { ws.close(4003, 'blocked'); return; }
+  // 手機要找的是別台電腦（同一個網路有好幾台時很常見）：直接拒絕，不算輸錯
+  const want = url.searchParams.get('pc');
+  if (want && want !== PC_ID) { ws.close(4002, 'other computer'); return; }
   if (url.searchParams.get('t') !== TOKEN) {
+    noteFail(ip);
     ws.close(4001, 'bad token');
     return;
   }
+  fails.delete(ip);
   // 手機的「選擇電腦」清單用：只查詢這台電腦在不在線上，不算一次連線
   if (url.searchParams.has('probe')) {
     ws.send('hello ' + ips.join(','));
@@ -259,7 +291,8 @@ const httpServer = http.createServer(async (req, res) => {
       return res.end(certs.caDer);
     case '/api/remote':
       // 安裝引導頁用：拿到遙控器的 HTTPS 網址（必須帶正確配對碼）
-      if (url.searchParams.get('t') !== TOKEN) { res.writeHead(403); return res.end(); }
+      if (isBlocked(ipOf(req))) { res.writeHead(429); return res.end(); }
+      if (url.searchParams.get('t') !== TOKEN) { noteFail(ipOf(req)); res.writeHead(403); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({
         remoteUrl,

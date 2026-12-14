@@ -41,14 +41,17 @@
   const pcLabel = (pc) => pc.name || `電腦 ${pcs.indexOf(pc) + 1}`;
 
   // 電腦專屬的 .local 名稱由配對碼推算（和電腦端相同算法），還沒連上過也找得到
+  // 編號也一起算：連線時告訴電腦「我要找的是哪一台」，走錯電腦時不會被當成猜配對碼
   async function guessHost(pc) {
-    if (pc.host || !window.crypto || !crypto.subtle) return;
+    if ((pc.host && pc.id) || !window.crypto || !crypto.subtle) return;
     try {
       const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pc:' + pc.token));
-      const hex = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-      pc.host = `iphone-pointer-${hex.slice(0, 8)}.local`;
+      const id = [...new Uint8Array(d)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
+      pc.id = pc.id || id;
+      pc.host = pc.host || `iphone-pointer-${id}.local`;
     } catch {}
   }
+  const wsQuery = (pc) => `t=${encodeURIComponent(pc.token)}${pc.id ? '&pc=' + pc.id : ''}`;
   function mergeIPs(pc, msg) {
     const ips = msg.slice(6).split(',').filter(Boolean);
     pc.ips = [...new Set([...ips, ...(pc.ips || [])])].slice(0, 8); // 記住這台電腦的 IP（最多 8 個），.local 不通時備用
@@ -98,7 +101,7 @@
     const host = list[attempt % list.length];
     dot.className = 'dot';
     let opened = false;
-    const sock = new WebSocket(DONGLE ? `wss://${host}/ws` : `wss://${host}/ws?t=${encodeURIComponent(pc.token)}`);
+    const sock = new WebSocket(DONGLE ? `wss://${host}/ws` : `wss://${host}/ws?${wsQuery(pc)}`);
     ws = sock;
     const giveUp = setTimeout(() => { if (!opened) sock.close(); }, 3000);
     // 收到電腦的第一個訊息才算連上（配對碼不對的電腦會直接拒絕，不會送訊息）
@@ -146,7 +149,7 @@
       let i = 0;
       const next = () => {
         if (i >= list.length) return resolve(false);
-        const s = new WebSocket(`wss://${list[i++]}/ws?t=${encodeURIComponent(pc.token)}&probe=1`);
+        const s = new WebSocket(`wss://${list[i++]}/ws?${wsQuery(pc)}&probe=1`);
         let done = false;
         const finish = (ok) => {
           if (done) return;
@@ -450,7 +453,7 @@
   $('#gearBtn').addEventListener('click', () => dlg.showModal());
 
   // 設定最下面顯示版本與螢幕數據（排查顯示問題用）
-  const APP_VERSION = 'v15';
+  const APP_VERSION = 'v16';
   function showDiag() {
     const probe = document.createElement('div');
     probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
